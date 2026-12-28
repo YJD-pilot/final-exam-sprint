@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>期末速通 · 计算思维 & 近代史纲 智能刷题站</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-subject="ct" data-theme="light">
+  <!-- Top Navigation Shell -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">⚡</div>
+        <div class="brand-text">
+          <div class="brand-title">期末速通站</div>
+          <div class="brand-sub">高密度题库 · 智能防遗忘</div>
+        </div>
+      </div>
+
+      <!-- Subject Switcher -->
+      <div class="subject-switcher" role="tablist" aria-label="科目切换">
+        <button class="subj-btn active" data-subj="ct" role="tab" aria-selected="true">
+          <span class="subj-dot ct"></span>
+          <span>计算思维与人工智能</span>
+          <span class="subj-count" id="ctTotalBadge">634</span>
+        </button>
+        <button class="subj-btn" data-subj="hist" role="tab" aria-selected="false">
+          <span class="subj-dot hist"></span>
+          <span>中国近现代史纲要</span>
+          <span class="subj-count" id="histTotalBadge">2049</span>
+        </button>
+      </div>
+
+      <!-- Utility Actions -->
+      <div class="top-actions">
+        <div class="streak-pill" id="streakPill" title="当前连对数">
+          <span>🔥</span><span id="streakNum">0</span>
+        </div>
+        <button class="icon-btn" id="themeToggle" title="切换深色/浅色护眼模式">🌙</button>
+        <button class="icon-btn" id="shortcutsBtn" title="键盘快捷键说明">⌨️</button>
+        <button class="icon-btn" id="backupBtn" title="备份/恢复刷题进度">💾</button>
+      </div>
+    </div>
+
+    <!-- Mode Navigation Bar -->
+    <nav class="mode-nav" aria-label="复习模式">
+      <div class="mode-nav-inner">
+        <button class="nav-tab active" data-view="dashboard">📊 速通总览</button>
+        <button class="nav-tab" data-view="practice">🚀 智能刷题</button>
+        <button class="nav-tab" data-view="cram">⚡ 背题扫盲</button>
+        <button class="nav-tab" data-view="wrong">🎯 错题歼灭 <span class="tab-badge" id="wrongBadge">0</span></button>
+        <button class="nav-tab" data-view="mock">📝 全真模拟</button>
+        <button class="nav-tab" data-view="search">🔍 极速搜题</button>
+        <button class="nav-tab" data-view="cheatsheet">📖 考前救急宝典</button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="main-wrap">
+    <!-- VIEW 1: DASHBOARD -->
+    <section class="view active" id="view-dashboard">
+      <div class="hero-card">
+        <div class="hero-left">
+          <div class="hero-kicker" id="heroKicker">2026 秋季期末 · 智能防遗忘引擎</div>
+          <h1 class="hero-title" id="heroTitle">计算思维与人工智能</h1>
+          <p class="hero-desc" id="heroDesc">全库 634 题逐题精校解析 + 79 道必考计算题专项标星 + 原图还原</p>
+          <div class="hero-cta-row">
+            <button class="btn btn-primary btn-lg" id="btnQuickSprint">🚀 立即智能速通</button>
+            <button class="btn btn-secondary btn-lg" id="btnQuickSpecial">🧮 攻克高频专项</button>
+            <button class="btn btn-ghost btn-lg" id="btnQuickMock">📝 来套模拟考</button>
+          </div>
+        </div>
+        <div class="hero-right">
+          <div class="ring-wrap">
+            <svg class="progress-ring" viewBox="0 0 120 120">
+              <circle class="ring-bg" cx="60" cy="60" r="50" />
+              <circle class="ring-fg" id="masteryRing" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16" />
+            </svg>
+            <div class="ring-center">
+              <div class="ring-pct" id="dashMasteryPct">0%</div>
+              <div class="ring-label">速通掌握度</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- KPI Row -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">已刷题数</div>
+          <div class="kpi-val"><span id="kpiDone">0</span><span class="kpi-sub" id="kpiTotal">/ 634</span></div>
+          <div class="kpi-bar"><div class="kpi-bar-fill" id="kpiDoneBar"></div></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">正确率</div>
+          <div class="kpi-val" id="kpiAcc">--</div>
+          <div class="kpi-hint" id="kpiAccHint">开始做题即刻评估</div>
+        </div>
+        <div class="kpi-card clickable" id="kpiWrongCard">
+          <div class="kpi-label">待歼灭错题</div>
+          <div class="kpi-val danger" id="kpiWrong">0</div>
+          <div class="kpi-hint">点击进入错题歼灭战 →</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">已斩题 / 收藏</div>
+          <div class="kpi-val"><span id="kpiKilled">0</span> <span class="kpi-sub">/ ⭐ <span id="kpiStarred">0</span></span></div>
+          <div class="kpi-hint">斩掉送分题，聚焦真盲区</div>
+        </div>
+      </div>
+
+      <!-- Scientific Sprint Strategy Card -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>⚡ 期末 3 步极速通关策略</h2>
+          <span class="pill-tag">80/20 法则 · 最短时间拿最高分</span>
+        </div>
+        <div class="strategy-grid" id="strategyGrid"></div>
+      </div>
+
+      <!-- Chapter Heatmap -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>📚 章节 / 知识模块掌握度（点击任意模块直接开刷）</h2>
+          <div class="panel-tools">
+            <button class="btn btn-sm btn-ghost" id="btnPracticeUnseen">只刷未做新题</button>
+            <button class="btn btn-sm btn-ghost" id="btnPracticeStarred">刷收藏夹</button>
+          </div>
+        </div>
+        <div class="chapter-grid" id="chapterGrid"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: PRACTICE (SMART SPRINT) -->
+    <section class="view" id="view-practice">
+      <div class="filter-bar">
+        <div class="filter-group">
+          <label>模块/章节</label>
+          <select id="pracChapter"></select>
+        </div>
+        <div class="filter-group">
+          <label>题型</label>
+          <select id="pracType"></select>
+        </div>
+        <div class="filter-group">
+          <label>范围</label>
+          <select id="pracScope">
+            <option value="smart">🧠 智能优先（错题→新题→巩固）</option>
+            <option value="unseen">🆕 仅未做题</option>
+            <option value="all">📋 全部（跳过已斩题）</option>
+            <option value="all_inc_killed">📚 全部（含已斩题）</option>
+            <option value="wrong">❌ 仅错题</option>
+            <option value="starred">⭐ 仅收藏</option>
+            <option value="calc" id="optScopeCalc">🧮 必考计算题专项 (79题)</option>
+            <option value="img" id="optScopeImg">🖼️ 看图题专项 (4题)</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label>顺序</label>
+          <select id="pracOrder">
+            <option value="smart">智能排序</option>
+            <option value="seq">按题库原序</option>
+            <option value="shuffle">随机乱序</option>
+          </select>
+        </div>
+        <div class="filter-toggles">
+          <label class="toggle-chip" title="答对单选/判断后 0.65 秒自动切下一题">
+            <input type="checkbox" id="chkAutoNext" checked />
+            <span>答对秒跳</span>
+          </label>
+          <label class="toggle-chip" id="fillModeToggleWrap" title="勾选=直接默写输入；不勾选=Anki快速翻牌背诵">
+            <input type="checkbox" id="chkFillType" />
+            <span>填空手写模式</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Practice Progress Strip -->
+      <div class="prac-status-bar">
+        <div class="prac-progress-text">
+          <span id="pracCounter">0 / 0</span>
+          <span class="sep">·</span>
+          <span id="pracQueueInfo">当前队列</span>
+        </div>
+        <div class="prac-progress-track"><div class="prac-progress-fill" id="pracProgressFill"></div></div>
+        <div class="prac-mini-actions">
+          <button class="btn btn-sm btn-ghost" id="btnToggleCardDrawer">📑 题卡</button>
+        </div>
+      </div>
+
+      <!-- Main Question Card -->
+      <div class="q-stage" id="practiceStage">
+        <!-- Rendered dynamically -->
+      </div>
+
+      <!-- Question Drawer (Quick Jump) -->
+      <div class="drawer-panel hidden" id="cardDrawer">
+        <div class="drawer-head">
+          <span>当前队列题卡（点击跳转）</span>
+          <button class="btn btn-sm btn-ghost" id="btnCloseDrawer">收起</button>
+        </div>
+        <div class="drawer-grid" id="drawerGrid"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: CRAM / FLASHCARD STREAM -->
+    <section class="view" id="view-cram">
+      <div class="filter-bar">
+        <div class="filter-group">
+          <label>模块/章节</label>
+          <select id="cramChapter"></select>
+        </div>
+        <div class="filter-group">
+          <label>题型</label>
+          <select id="cramType"></select>
+        </div>
+        <div class="filter-group">
+          <label>筛选</label>
+          <select id="cramScope">
+            <option value="active">未斩题（推荐）</option>
+            <option value="wrong">仅错题</option>
+            <option value="starred">仅收藏</option>
+            <option value="calc" id="cramOptCalc">仅计算题</option>
+            <option value="all">全部题目</option>
+          </select>
+        </div>
+        <div class="filter-toggles">
+          <label class="toggle-chip">
+            <input type="checkbox" id="chkCramMask" />
+            <span>🙈 遮挡答案（点击/悬停显露）</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="chkCramOnlyAns" />
+            <span>⚡ 极简背诵（仅显示正确项）</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="cram-meta-bar">
+        <span id="cramCountInfo">共 0 题</span>
+        <div class="pagination" id="cramPaginationTop"></div>
+      </div>
+
+      <div class="cram-list" id="cramList"></div>
+      <div class="cram-meta-bar bottom">
+        <span></span>
+        <div class="pagination" id="cramPaginationBottom"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: WRONG BOOK -->
+    <section class="view" id="view-wrong">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>🎯 错题歼灭战</h2>
+            <p class="panel-sub">做错的题自动收录于此；反复攻克直到错题清零，就是期末最高效的提分路径。</p>
+          </div>
+          <div class="panel-tools">
+            <label class="inline-select">
+              连对移出门槛：
+              <select id="wrongClearThreshold">
+                <option value="1">答对 1 次移出</option>
+                <option value="2" selected>连对 2 次移出（推荐）</option>
+                <option value="3">连对 3 次移出（稳固）</option>
+              </select>
+            </label>
+            <button class="btn btn-primary" id="btnStartWrongDrill">⚔️ 立即刷全部错题</button>
+            <button class="btn btn-ghost danger-text" id="btnClearWrong">清空错题本</button>
+          </div>
+        </div>
+        <div id="wrongListContainer"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: MOCK EXAM -->
+    <section class="view" id="view-mock">
+      <!-- Setup State -->
+      <div id="mockSetup" class="panel mock-setup">
+        <div class="mock-setup-head">
+          <h2>📝 全真限时模拟考</h2>
+          <p class="panel-sub" id="mockSetupDesc">按期末真实题型配比随机抽卷，限时作答，交卷秒出成绩单与模块薄弱诊断。</p>
+        </div>
+        <div class="mock-presets" id="mockPresets"></div>
+        <div class="mock-history-wrap" id="mockHistoryWrap"></div>
+      </div>
+
+      <!-- Running State -->
+      <div id="mockRunner" class="hidden">
+        <div class="mock-topbar">
+          <div class="mock-title-group">
+            <span class="mock-badge" id="mockPaperName">模拟试卷</span>
+            <span class="mock-answered" id="mockAnsweredStat">已答 0 / 60</span>
+          </div>
+          <div class="mock-timer" id="mockTimer">⏱️ 45:00</div>
+          <div class="mock-actions">
+            <button class="btn btn-ghost btn-sm" id="btnAbortMock">退出</button>
+            <button class="btn btn-primary btn-sm" id="btnSubmitMock">交卷评分</button>
+          </div>
+        </div>
+        <div class="mock-layout">
+          <div class="mock-main" id="mockQuestionArea"></div>
+          <aside class="mock-sidebar">
+            <div class="mock-nav-title">答题卡</div>
+            <div class="mock-nav-grid" id="mockNavGrid"></div>
+            <div class="mock-legend">
+              <span><i class="dot done"></i>已答</span>
+              <span><i class="dot cur"></i>当前</span>
+              <span><i class="dot flag"></i>标记</span>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <!-- Report State -->
+      <div id="mockReport" class="hidden"></div>
+    </section>
+
+    <!-- VIEW 6: SEARCH -->
+    <section class="view" id="view-search">
+      <div class="panel">
+        <div class="search-box-wrap">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="searchInput" class="search-input" placeholder="输入题干、选项、答案或解析关键词（如：补码、ASCII、遵义会议、马关条约、Neo4j...）" autocomplete="off" />
+          <select id="searchScopeSelect" class="search-scope">
+            <option value="current">当前科目</option>
+            <option value="all">全部两科 (2683题)</option>
+          </select>
+          <button class="btn btn-ghost btn-sm" id="btnClearSearch">清空</button>
+        </div>
+        <div class="search-hot-tags" id="searchHotTags"></div>
+        <div class="search-meta" id="searchMeta"></div>
+        <div class="search-results" id="searchResults"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 7: CHEATSHEET -->
+    <section class="view" id="view-cheatsheet">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 id="cheatTitle">📖 考前救急宝典 · 一页纸速记</h2>
+            <p class="panel-sub">浓缩高频必考公式、时间轴、易混坑点，考前 30 分钟快速扫一遍稳拿基础分。</p>
+          </div>
+        </div>
+        <div class="cheat-grid" id="cheatGrid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal -->
+  <div class="modal-backdrop hidden" id="modalBackdrop">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="modalTitle">提示</h3>
+        <button class="icon-btn" id="modalClose">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast-wrap" id="toastWrap"></div>
+
+  <!-- Offline Question Banks -->
+  <script src="data/ct_data.js"></script>
+  <script src="data/history_data.js"></script>
+  <script src="cheatsheet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
