@@ -34,6 +34,7 @@
 
       <!-- Utility Actions -->
       <div class="top-actions">
+        <div class="save-pill" id="saveStatusPill" title="刷题记录自动双备份状态">✅ 已自动保存</div>
         <div class="streak-pill" id="streakPill" title="当前连对数">
           <span>🔥</span><span id="streakNum">0</span>
         </div>
@@ -58,6 +59,15 @@
   </header>
 
   <!-- Main Workspace -->
+  <div class="env-banner hidden" id="envBanner">
+    <div class="env-banner-inner">
+      <span id="envBannerMsg"></span>
+      <div class="env-banner-actions">
+        <button class="btn btn-sm btn-secondary" id="btnBannerBackup">📋 复制进度口令</button>
+        <button class="icon-btn" id="btnDismissBanner" title="关闭提示" style="width:28px;height:28px;font-size:12px">✕</button>
+      </div>
+    </div>
+  </div>
   <main class="main-wrap">
     <!-- VIEW 1: DASHBOARD -->
     <section class="view active" id="view-dashboard">
@@ -68,6 +78,7 @@
           <p class="hero-desc" id="heroDesc">全库 634 题逐题精校解析 + 79 道必考计算题专项标星 + 原图还原</p>
           <div class="hero-cta-row">
             <button class="btn btn-primary btn-lg" id="btnQuickSprint">🚀 立即智能速通</button>
+            <button class="btn btn-secondary btn-lg hidden" id="btnResumeLast">▶️ 继续上次刷题</button>
             <button class="btn btn-secondary btn-lg" id="btnQuickSpecial">🧮 攻克高频专项</button>
             <button class="btn btn-ghost btn-lg" id="btnQuickMock">📝 来套模拟考</button>
           </div>

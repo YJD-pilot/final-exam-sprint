@@ -154,6 +154,38 @@ body {
 .subj-btn.active .subj-count { background: var(--accent-soft); color: var(--accent); }
 
 .top-actions { display: flex; align-items: center; gap: 8px; }
+.save-pill {
+  font-size: 0.75rem; font-weight: 700; padding: 4px 10px; border-radius: 99px;
+  background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok-border);
+  white-space: nowrap; cursor: pointer;
+}
+.save-pill.warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-border); }
+.env-banner {
+  background: var(--warn-bg); border-bottom: 1px solid var(--warn-border); color: var(--warn);
+}
+.env-banner-inner {
+  max-width: 1180px; margin: 0 auto; padding: 9px 20px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  font-size: 0.84rem; font-weight: 600; flex-wrap: wrap;
+}
+.env-banner-actions { display: flex; align-items: center; gap: 8px; }
+.sync-textarea {
+  width: 100%; min-height: 76px; padding: 10px 12px; border-radius: 10px;
+  border: 1.5px solid var(--border); background: var(--surface-alt);
+  color: var(--text); font-family: var(--font-mono); font-size: 0.78rem;
+  resize: vertical; outline: none; word-break: break-all;
+}
+.sync-textarea:focus { border-color: var(--accent); background: var(--surface); }
+.storage-diag {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px;
+  font-size: 0.78rem; font-family: var(--font-mono);
+}
+.diag-chip {
+  padding: 3px 9px; border-radius: 99px;
+  background: var(--surface-alt); border: 1px solid var(--border); color: var(--text-muted);
+}
+.diag-chip.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-border); }
+.diag-chip.err { background: var(--err-bg); color: var(--err); border-color: var(--err-border); }
 .streak-pill {
   display: flex; align-items: center; gap: 4px;
   padding: 5px 10px; border-radius: 99px;
@@ -664,6 +696,7 @@ mark { background: var(--warn-bg); color: var(--warn); padding: 0 2px; border-ra
 }
 @media (max-width: 600px) {
   .topbar-inner { padding: 8px 12px; }
+  .save-pill { display: none; }
   .subject-switcher { width: 100%; }
   .subj-btn { flex: 1; justify-content: center; font-size: 0.8rem; padding: 7px 8px; }
   .q-card { padding: 18px 16px; }

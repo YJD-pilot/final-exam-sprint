@@ -154,39 +154,328 @@
     fill: '填空题',
   };
 
-  // --- Persistent State ---
+  // --- Dual Persistence Engine (localStorage + IndexedDB) ---
+  const IDB_NAME = 'FinalExamSprintDB';
+  const IDB_STORE = 'kv';
+  const IDB_KEY = 'state_v1';
+
+  const storageHealth = {
+    localStorage: false,
+    indexedDB: false,
+    persisted: false,
+  };
+
+  function defaultLastState() {
+    return {
+      subject: 'ct',
+      view: 'dashboard',
+      sessionStreak: 0,
+      prac: {
+        ct: { chapter: 'all', type: 'all', scope: 'smart', order: 'smart', qid: null },
+        hist: { chapter: 'all', type: 'all', scope: 'smart', order: 'smart', qid: null },
+      },
+      cram: {
+        ct: { chapter: 'all', type: 'all', scope: 'active', page: 1 },
+        hist: { chapter: 'all', type: 'all', scope: 'active', page: 1 },
+      },
+    };
+  }
+
+  function normalizeStore(parsed) {
+    const defLast = defaultLastState();
+    const rawLast = parsed?.lastState || {};
+    return {
+      updatedAt: Number(parsed?.updatedAt || 0),
+      records: parsed?.records && typeof parsed.records === 'object' ? parsed.records : {},
+      settings: Object.assign({
+        theme: 'light',
+        autoNext: true,
+        fillTypeMode: false,
+        wrongClearThreshold: 2,
+      }, parsed?.settings || {}),
+      mockHistory: Array.isArray(parsed?.mockHistory) ? parsed.mockHistory : [],
+      lastState: {
+        subject: rawLast.subject === 'hist' ? 'hist' : 'ct',
+        view: rawLast.view || 'dashboard',
+        sessionStreak: Number(rawLast.sessionStreak || 0),
+        prac: {
+          ct: Object.assign({}, defLast.prac.ct, rawLast.prac?.ct || {}),
+          hist: Object.assign({}, defLast.prac.hist, rawLast.prac?.hist || {}),
+        },
+        cram: {
+          ct: Object.assign({}, defLast.cram.ct, rawLast.cram?.ct || {}),
+          hist: Object.assign({}, defLast.cram.hist, rawLast.cram?.hist || {}),
+        },
+      },
+    };
+  }
+
+  function testLocalStorage() {
+    try {
+      const k = '__fes_test__';
+      localStorage.setItem(k, '1');
+      const ok = localStorage.getItem(k) === '1';
+      localStorage.removeItem(k);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+  storageHealth.localStorage = testLocalStorage();
+
+  function openIDB() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') return reject(new Error('no idb'));
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('idb open error'));
+    });
+  }
+
+  async function idbGet() {
+    try {
+      const db = await openIDB();
+      storageHealth.indexedDB = true;
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  async function idbSet(data) {
+    try {
+      const db = await openIDB();
+      storageHealth.indexedDB = true;
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(data, IDB_KEY);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch {
+      return false;
+    }
+  }
+
   function loadStore() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        return {
-          records: parsed.records || {},
-          settings: Object.assign({
-            theme: 'light',
-            autoNext: true,
-            fillTypeMode: false,
-            wrongClearThreshold: 2,
-          }, parsed.settings || {}),
-          mockHistory: parsed.mockHistory || [],
-        };
+      if (storageHealth.localStorage) {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return normalizeStore(JSON.parse(raw));
       }
     } catch (e) {
       console.warn('Failed to load store:', e);
     }
-    return {
-      records: {},
-      settings: { theme: 'light', autoNext: true, fillTypeMode: false, wrongClearThreshold: 2 },
-      mockHistory: [],
-    };
+    return normalizeStore(null);
   }
 
   let store = loadStore();
+
+  function countRecordedQuestions(recObj = store.records) {
+    let n = 0;
+    for (const k in recObj) {
+      const r = recObj[k];
+      if (r && (r.attempts > 0 || r.killed || r.starred || r.inWrong)) n++;
+    }
+    return n;
+  }
+
+  function updateSaveStatusUI(failed = false) {
+    const pill = $('#saveStatusPill');
+    if (!pill) return;
+    if (failed || (!storageHealth.localStorage && !storageHealth.indexedDB)) {
+      pill.textContent = '⚠️ 存储受限·点此备份';
+      pill.classList.add('warn');
+      return;
+    }
+    pill.classList.remove('warn');
+    const n = countRecordedQuestions();
+    pill.textContent = n > 0 ? `✅ 已保存 ${n} 题` : '✅ 自动保存中';
+  }
+
   function saveStore() {
+    store.updatedAt = Date.now();
+    store.lastState.subject = curSubject;
+    store.lastState.view = curView;
+    store.lastState.sessionStreak = sessionStreak;
+
+    let lsOk = false;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+      storageHealth.localStorage = true;
+      lsOk = true;
     } catch (e) {
-      console.warn('Save store error:', e);
+      storageHealth.localStorage = false;
+      console.warn('Save localStorage error:', e);
+    }
+    idbSet(store).then((idbOk) => {
+      updateSaveStatusUI(!lsOk && !idbOk);
+    });
+    updateSaveStatusUI(!lsOk && !storageHealth.indexedDB);
+  }
+
+  // --- Compact Sync Code Encoder / Decoder ---
+  function getAllQidMap() {
+    const all = [...BANKS.ct.questions, ...BANKS.hist.questions];
+    const idToIdx = new Map();
+    const idxToId = [];
+    all.forEach((q, i) => {
+      idToIdx.set(q.id, i);
+      idxToId.push(q.id);
+    });
+    return { idToIdx, idxToId };
+  }
+
+  function bytesToBase64Url(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function base64UrlToBytes(str) {
+    let b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function encodeSyncCode() {
+    const { idToIdx } = getAllQidMap();
+    const rows = [];
+    for (const [qid, r] of Object.entries(store.records)) {
+      if (!r || !(r.attempts > 0 || r.killed || r.starred || r.inWrong)) continue;
+      const idx = idToIdx.get(qid);
+      if (idx === undefined) continue;
+      const fl = (r.inWrong ? 1 : 0) | (r.killed ? 2 : 0) | (r.starred ? 4 : 0);
+      rows.push([idx, r.attempts || 0, r.correct || 0, r.wrong || 0, r.streak || 0, fl]);
+    }
+    const payload = {
+      v: 2,
+      t: store.updatedAt || Date.now(),
+      r: rows,
+      m: store.mockHistory.slice(-15),
+      s: {
+        subj: curSubject,
+        streak: sessionStreak,
+        ctQ: store.lastState.prac.ct.qid,
+        hQ: store.lastState.prac.hist.qid,
+      },
+    };
+    const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
+    if (typeof CompressionStream !== 'undefined') {
+      try {
+        const cs = new CompressionStream('deflate-raw');
+        const writer = cs.writable.getWriter();
+        writer.write(jsonBytes);
+        writer.close();
+        const compressed = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+        return 'FES2:' + bytesToBase64Url(compressed);
+      } catch {
+        // Fallback to plain base64url
+      }
+    }
+    return 'FES1:' + bytesToBase64Url(jsonBytes);
+  }
+
+  async function decodeSyncCode(rawCode) {
+    const code = String(rawCode || '').trim().replace(/\s+/g, '');
+    let jsonStr = '';
+    if (code.startsWith('FES2:')) {
+      if (typeof DecompressionStream === 'undefined') {
+        throw new Error('当前浏览器不支持解压口令，请改用 JSON 文件备份');
+      }
+      const bytes = base64UrlToBytes(code.slice(5));
+      const ds = new DecompressionStream('deflate-raw');
+      const writer = ds.writable.getWriter();
+      writer.write(bytes);
+      writer.close();
+      const plain = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+      jsonStr = new TextDecoder().decode(plain);
+    } else if (code.startsWith('FES1:')) {
+      const bytes = base64UrlToBytes(code.slice(5));
+      jsonStr = new TextDecoder().decode(bytes);
+    } else {
+      throw new Error('口令格式不正确（应以 FES2: 或 FES1: 开头）');
+    }
+    const payload = JSON.parse(jsonStr);
+    const { idxToId } = getAllQidMap();
+    const records = {};
+    for (const row of (payload.r || [])) {
+      const qid = idxToId[row[0]];
+      if (!qid) continue;
+      const fl = row[5] || 0;
+      records[qid] = {
+        attempts: row[1] || 0,
+        correct: row[2] || 0,
+        wrong: row[3] || 0,
+        streak: row[4] || 0,
+        inWrong: Boolean(fl & 1),
+        killed: Boolean(fl & 2),
+        starred: Boolean(fl & 4),
+        lastAt: payload.t || Date.now(),
+      };
+    }
+    return {
+      updatedAt: payload.t || Date.now(),
+      records,
+      mockHistory: Array.isArray(payload.m) ? payload.m : [],
+      hint: payload.s || {},
+    };
+  }
+
+  function mergeRecordsIntoStore(incoming, overwrite = false) {
+    if (overwrite) {
+      store.records = incoming.records || {};
+      store.mockHistory = incoming.mockHistory || [];
+    } else {
+      for (const [qid, inc] of Object.entries(incoming.records || {})) {
+        const cur = store.records[qid];
+        if (!cur || (inc.attempts || 0) >= (cur.attempts || 0)) {
+          store.records[qid] = Object.assign({}, cur || {}, inc, {
+            starred: Boolean(cur?.starred || inc.starred),
+            killed: Boolean(cur?.killed || inc.killed),
+          });
+        } else {
+          cur.starred = Boolean(cur.starred || inc.starred);
+          cur.killed = Boolean(cur.killed || inc.killed);
+        }
+      }
+      const seenDates = new Set(store.mockHistory.map((h) => h.date));
+      for (const h of (incoming.mockHistory || [])) {
+        if (!seenDates.has(h.date)) store.mockHistory.push(h);
+      }
+    }
+    if (incoming.hint?.ctQ) store.lastState.prac.ct.qid = incoming.hint.ctQ;
+    if (incoming.hint?.hQ) store.lastState.prac.hist.qid = incoming.hint.hQ;
+    saveStore();
+    updateGlobalBadges();
+    renderCurrentView();
+  }
+
+  function checkEnvironmentBanner() {
+    const ua = navigator.userAgent || '';
+    const isWeChat = /MicroMessenger/i.test(ua);
+    const isQQ = /\bQQ\//i.test(ua) || /MQQBrowser.*QQ/i.test(ua);
+    const isWebView = isWeChat || isQQ || /Weibo|DingTalk/i.test(ua);
+    const banner = $('#envBanner');
+    const msg = $('#envBannerMsg');
+    if (!storageHealth.localStorage && !storageHealth.indexedDB) {
+      msg.textContent = '⚠️ 当前浏览器禁用了本地存储（可能是无痕/隐私模式），退出网页后刷题记录会丢失！请改用普通浏览器模式，或随时点击右侧复制「进度口令」备份。';
+      banner.classList.remove('hidden');
+    } else if (isWebView) {
+      msg.textContent = '⚠️ 检测到你正在微信/QQ内置浏览器中打开，退出后部分手机会清空网页记录！建议点右上角「···」→「在浏览器中打开（Safari/Chrome）」以永久保存进度。';
+      banner.classList.remove('hidden');
     }
   }
 
@@ -326,8 +615,30 @@
       b.setAttribute('aria-selected', act ? 'true' : 'false');
     });
     populateFilters();
+    restoreSubjectFilters(subj);
+    saveStore();
     updateGlobalBadges();
     renderCurrentView();
+  }
+
+  function restoreSubjectFilters(subj) {
+    const pf = store.lastState.prac[subj] || {};
+    const setIfValid = (sel, val, fallback) => {
+      const el = $(sel);
+      if (!el) return;
+      const has = Array.from(el.options).some((o) => o.value === val && !o.hidden);
+      el.value = has ? val : fallback;
+    };
+    setIfValid('#pracChapter', pf.chapter, 'all');
+    setIfValid('#pracType', pf.type, 'all');
+    setIfValid('#pracScope', pf.scope, 'smart');
+    setIfValid('#pracOrder', pf.order, 'smart');
+
+    const cf = store.lastState.cram[subj] || {};
+    setIfValid('#cramChapter', cf.chapter, 'all');
+    setIfValid('#cramType', cf.type, 'all');
+    setIfValid('#cramScope', cf.scope, 'active');
+    cramPage = Number(cf.page || 1);
   }
 
   function switchView(view) {
@@ -335,6 +646,7 @@
     curView = view;
     $$('.nav-tab').forEach((t) => t.classList.toggle('active', t.dataset.view === view));
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
+    saveStore();
     renderCurrentView();
     window.scrollTo(0, 0);
   }
@@ -342,8 +654,10 @@
   function renderCurrentView() {
     if (curView === 'dashboard') renderDashboard();
     else if (curView === 'practice') {
-      if (!pracQueue.length || pracQueue[0]?._subj !== curSubject) rebuildPracticeQueue();
-      else renderPracticeCard();
+      if (!pracQueue.length || pracQueue[0]?._subj !== curSubject) {
+        const lastQid = store.lastState.prac[curSubject]?.qid || null;
+        rebuildPracticeQueue(lastQid);
+      } else renderPracticeCard();
     } else if (curView === 'cram') renderCram();
     else if (curView === 'wrong') renderWrongView();
     else if (curView === 'mock') renderMockView();
@@ -390,6 +704,18 @@
     $('#heroTitle').textContent = bank.name;
     $('#heroDesc').textContent = bank.desc;
     $('#btnQuickSpecial').textContent = curSubject === 'ct' ? '🧮 攻克 79 道必考计算题' : '🔥 刷二十大新版增补题';
+
+    const lastQid = store.lastState.prac[curSubject]?.qid;
+    const lastQ = lastQid ? qs.find((q) => q.id === lastQid) : null;
+    const resumeBtn = $('#btnResumeLast');
+    if (resumeBtn) {
+      if (lastQ) {
+        resumeBtn.classList.remove('hidden');
+        resumeBtn.textContent = `▶️ 继续上次（原#${lastQ.orig_num}）`;
+      } else {
+        resumeBtn.classList.add('hidden');
+      }
+    }
 
     let done = 0, mastered = 0, totalAtt = 0, totalCorr = 0, wrongCnt = 0, killedCnt = 0, starCnt = 0;
     for (const q of qs) {
@@ -537,6 +863,14 @@
       const idx = pracQueue.findIndex((q) => q.id === startQid);
       if (idx >= 0) pracIndex = idx;
     }
+    store.lastState.prac[curSubject] = {
+      chapter: chap,
+      type,
+      scope,
+      order,
+      qid: pracQueue[pracIndex]?.id || null,
+    };
+    saveStore();
     renderPracticeCard();
   }
 
@@ -700,7 +1034,7 @@
             <span class="badge badge-type">${TYPE_LABELS[q.type]}</span>
             <span class="badge">${escHtml(q.chapter)}</span>
             ${q.is_calc ? '<span class="badge badge-calc">🧮 必考计算</span>' : ''}
-            ${rec.inWrong ? `<span class="badge badge-wrong">错 ${rec.wrong} 次</span>` : ''}
+            ${rec.inWrong ? `<span class="badge badge-wrong">错 ${rec.wrong} 次</span>` : (rec.correct > 0 ? `<span class="badge badge-killed">已做对 ${rec.correct} 次</span>` : '')}
             ${rec.killed ? `<span class="badge badge-killed">已斩题</span>` : ''}
             <span class="q-num-tag">${qNumLabel}</span>
           </div>
@@ -840,6 +1174,10 @@
     clearTimeout(autoNextTimer);
     if (nextIdx < 0 || nextIdx >= pracQueue.length) return;
     pracIndex = nextIdx;
+    if (pracQueue[pracIndex]) {
+      store.lastState.prac[curSubject].qid = pracQueue[pracIndex].id;
+      saveStore();
+    }
     renderPracticeCard();
   }
 
@@ -852,9 +1190,12 @@
     for (let i = 0; i < maxShow; i++) {
       const q = pracQueue[i];
       const st = pracSessionMap[q.id];
+      const rec = store.records[q.id];
       let cls = 'drawer-cell';
       if (i === pracIndex) cls += ' current';
       else if (st?.submitted) cls += st.isCorrect ? ' ok' : ' err';
+      else if (rec?.inWrong) cls += ' err';
+      else if (rec && (rec.killed || rec.correct > 0)) cls += ' ok';
       html += `<button class="${cls}" data-idx="${i}">${i + 1}</button>`;
     }
     grid.innerHTML = html;
@@ -893,6 +1234,8 @@
     const total = list.length;
     const totalPages = Math.max(1, Math.ceil(total / CRAM_PAGE_SIZE));
     if (cramPage > totalPages) cramPage = totalPages;
+    store.lastState.cram[curSubject] = { chapter: chap, type, scope, page: cramPage };
+    saveStore();
 
     $('#cramCountInfo').textContent = `共 ${total} 题 · 第 ${cramPage} / ${totalPages} 页`;
     renderPagination('#cramPaginationTop', cramPage, totalPages);
@@ -1466,22 +1809,100 @@
     `);
   }
 
+  async function copyQuickSyncCode() {
+    const code = await encodeSyncCode();
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast('✅ 进度口令已复制！发给微信文件传输助手即可防丢/跨设备同步');
+    } catch {
+      openBackupModal();
+      showToast('请手动全选复制口令');
+    }
+  }
+
   function openBackupModal() {
-    openModal('💾 刷题进度备份与恢复', `
-      <p style="color:var(--text-muted);margin-bottom:14px">你的刷题记录、错题本、斩题库与收藏夹已自动保存在浏览器本地。换设备复习时可导出 JSON 备份文件。</p>
-      <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px">
-        <button class="btn btn-primary" id="btnExportJson">⬇️ 导出进度备份 (.json)</button>
-        <label class="btn btn-secondary" style="cursor:pointer">
-          ⬆️ 导入恢复备份
+    const recCount = countRecordedQuestions();
+    const lastSaved = store.updatedAt ? new Date(store.updatedAt).toLocaleString('zh-CN') : '尚未保存';
+    openModal('💾 刷题进度防丢、同步与恢复', `
+      <div class="storage-diag">
+        <span class="diag-chip ${storageHealth.localStorage ? 'ok' : 'err'}">localStorage: ${storageHealth.localStorage ? '正常' : '受限'}</span>
+        <span class="diag-chip ${storageHealth.indexedDB ? 'ok' : 'err'}">IndexedDB 热备: ${storageHealth.indexedDB ? '正常' : '待启用'}</span>
+        <span class="diag-chip">已记录: ${recCount} 题</span>
+      </div>
+      <p style="color:var(--text-muted);font-size:0.84rem;margin-bottom:12px">
+        系统已开启 <strong>localStorage + IndexedDB 双引擎自动保存</strong>（上次保存：${escHtml(lastSaved)}）。<br/>
+        💡 <strong>防丢秘籍</strong>：请用系统浏览器（Chrome/Edge/Safari）普通模式打开，<strong>不要在微信/QQ内置浏览器或无痕模式下长期刷题</strong>；跨手机/电脑同步请直接用下方「进度口令」。
+      </p>
+
+      <div style="margin-bottom:14px">
+        <div style="font-weight:700;font-size:0.88rem;margin-bottom:6px">🔑 进度口令（跨设备 / 防清缓存神器）</div>
+        <textarea class="sync-textarea" id="syncCodeBox" placeholder="正在生成进度口令...（也可以把之前的口令粘贴到这里点恢复）"></textarea>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+          <button class="btn btn-primary btn-sm" id="btnCopySyncCode">📋 复制进度口令</button>
+          <button class="btn btn-secondary btn-sm" id="btnCopySyncUrl">🔗 复制带进度书签链接</button>
+          <button class="btn btn-ok btn-sm" id="btnApplySyncMerge">♻️ 粘贴口令并合并恢复</button>
+        </div>
+      </div>
+
+      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
+      <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+        <button class="btn btn-ghost btn-sm" id="btnExportJson">⬇️ 导出 JSON 文件</button>
+        <label class="btn btn-ghost btn-sm" style="cursor:pointer">
+          ⬆️ 导入 JSON 文件
           <input type="file" id="inpImportJson" accept=".json" style="display:none" />
         </label>
-      </div>
-      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <span style="font-size:0.84rem;color:var(--text-muted)">清空所有科目的刷题记录与错题本</span>
-        <button class="btn btn-ghost btn-sm danger-text" id="btnResetAll">重置全部进度</button>
+        <button class="btn btn-ghost btn-sm danger-text" id="btnResetAll" style="margin-left:auto">重置全部进度</button>
       </div>
     `);
+
+    encodeSyncCode().then((code) => {
+      const box = $('#syncCodeBox');
+      if (box) box.value = code;
+    });
+
+    $('#btnCopySyncCode').addEventListener('click', async () => {
+      const box = $('#syncCodeBox');
+      const code = box.value.trim() || await encodeSyncCode();
+      box.value = code;
+      try {
+        await navigator.clipboard.writeText(code);
+        showToast('✅ 已复制进度口令！发到微信文件传输助手即可随时找回');
+      } catch {
+        box.select();
+        document.execCommand('copy');
+        showToast('✅ 已复制进度口令');
+      }
+    });
+
+    $('#btnCopySyncUrl').addEventListener('click', async () => {
+      const code = await encodeSyncCode();
+      const base = location.href.split('#')[0];
+      const url = `${base}#sync=${encodeURIComponent(code)}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast('✅ 已复制专属恢复链接！收藏为书签，点开即刻还原进度');
+      } catch {
+        $('#syncCodeBox').value = url;
+        $('#syncCodeBox').select();
+        showToast('已填入输入框，请手动复制链接');
+      }
+    });
+
+    $('#btnApplySyncMerge').addEventListener('click', async () => {
+      let raw = $('#syncCodeBox').value.trim();
+      const m = raw.match(/#sync=([^\s]+)/);
+      if (m) raw = decodeURIComponent(m[1]);
+      if (!raw) { showToast('请先粘贴进度口令'); return; }
+      try {
+        const decoded = await decodeSyncCode(raw);
+        const cnt = Object.keys(decoded.records).length;
+        mergeRecordsIntoStore(decoded, false);
+        closeModal();
+        showToast(`✅ 成功恢复并合并了 ${cnt} 道题的刷题记录！`);
+      } catch (err) {
+        showToast(`❌ 恢复失败：${err.message || '口令格式无效'}`);
+      }
+    });
 
     $('#btnExportJson').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(store, null, 2)], { type: 'application/json' });
@@ -1500,7 +1921,7 @@
         try {
           const data = JSON.parse(reader.result);
           if (!data || typeof data.records !== 'object') throw new Error('格式不对');
-          store = Object.assign({ records: {}, settings: store.settings, mockHistory: [] }, data);
+          store = normalizeStore(data);
           saveStore();
           updateGlobalBadges();
           renderCurrentView();
@@ -1517,6 +1938,7 @@
       if (!confirm('确定要清空所有刷题记录、错题本、收藏和斩题数据吗？此操作不可撤销！')) return;
       store.records = {};
       store.mockHistory = [];
+      store.lastState = defaultLastState();
       sessionStreak = 0;
       saveStore();
       updateGlobalBadges();
@@ -1623,11 +2045,20 @@
     });
     $('#shortcutsBtn').addEventListener('click', openShortcutsModal);
     $('#backupBtn').addEventListener('click', openBackupModal);
+    $('#saveStatusPill').addEventListener('click', openBackupModal);
+    $('#btnBannerBackup').addEventListener('click', copyQuickSyncCode);
+    $('#btnDismissBanner').addEventListener('click', () => $('#envBanner').classList.add('hidden'));
     $('#modalClose').addEventListener('click', closeModal);
     $('#modalBackdrop').addEventListener('click', (e) => { if (e.target.id === 'modalBackdrop') closeModal(); });
 
     // Dashboard CTAs
     $('#btnQuickSprint').addEventListener('click', () => launchPractice({ chapter: 'all', type: 'all', scope: 'smart', order: 'smart' }));
+    $('#btnResumeLast').addEventListener('click', () => {
+      restoreSubjectFilters(curSubject);
+      const qid = store.lastState.prac[curSubject]?.qid || null;
+      rebuildPracticeQueue(qid);
+      switchView('practice');
+    });
     $('#btnQuickSpecial').addEventListener('click', () => {
       if (curSubject === 'ct') launchPractice({ chapter: 'all', type: 'all', scope: 'calc', order: 'seq' });
       else launchPractice({ chapter: '新版增补：二十大与新时代核心题（导学与训练）', type: 'all', scope: 'all', order: 'seq' });
@@ -1698,9 +2129,83 @@
     $('#searchScopeSelect').addEventListener('change', runSearch);
     $('#btnClearSearch').addEventListener('click', () => { $('#searchInput').value = ''; runSearch(); });
 
+    // Restore last subject, streak & view!
+    curSubject = store.lastState.subject || 'ct';
+    sessionStreak = store.lastState.sessionStreak || 0;
+    document.body.setAttribute('data-subject', curSubject);
+    $$('.subj-btn').forEach((b) => {
+      const act = b.dataset.subj === curSubject;
+      b.classList.toggle('active', act);
+      b.setAttribute('aria-selected', act ? 'true' : 'false');
+    });
+
     populateFilters();
+    restoreSubjectFilters(curSubject);
     updateGlobalBadges();
-    renderDashboard();
+    updateSaveStatusUI();
+    checkEnvironmentBanner();
+
+    // Restore last view (if practice/cram/wrong/cheatsheet, jump right back!)
+    const savedView = store.lastState.view;
+    if (savedView && ['practice', 'cram', 'wrong', 'cheatsheet'].includes(savedView)) {
+      curView = savedView;
+      $$('.nav-tab').forEach((t) => t.classList.toggle('active', t.dataset.view === savedView));
+      $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${savedView}`));
+      renderCurrentView();
+    } else {
+      renderDashboard();
+    }
+
+    // Request persistent browser storage so mobile browsers don't auto-evict data
+    if (navigator.storage?.persist) {
+      navigator.storage.persist().then((ok) => { storageHealth.persisted = ok; }).catch(() => {});
+    }
+
+    // Flush state on tab hide / close
+    window.addEventListener('pagehide', () => saveStore());
+    window.addEventListener('beforeunload', () => saveStore());
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') saveStore();
+    });
+
+    // Check URL #sync= bookmark restoration
+    const hashMatch = location.hash.match(/#sync=([^&]+)/);
+    if (hashMatch) {
+      decodeSyncCode(decodeURIComponent(hashMatch[1])).then((decoded) => {
+        const cnt = Object.keys(decoded.records).length;
+        mergeRecordsIntoStore(decoded, false);
+        history.replaceState(null, '', location.pathname + location.search);
+        showToast(`🔗 已从专属书签自动恢复 ${cnt} 道题的刷题进度！`);
+      }).catch(() => {
+        showToast('⚠️ 链接中的进度参数解析失败');
+      });
+    }
+
+    // Async IndexedDB recovery check: if localStorage was wiped or older, recover automatically!
+    idbGet().then((idbData) => {
+      updateSaveStatusUI();
+      if (!idbData) {
+        if (countRecordedQuestions() > 0) idbSet(store);
+        return;
+      }
+      const normIdb = normalizeStore(idbData);
+      const lsCnt = countRecordedQuestions(store.records);
+      const idbCnt = countRecordedQuestions(normIdb.records);
+      if ((lsCnt === 0 && idbCnt > 0) || (normIdb.updatedAt > store.updatedAt && idbCnt >= lsCnt)) {
+        store = normIdb;
+        curSubject = store.lastState.subject || 'ct';
+        sessionStreak = store.lastState.sessionStreak || 0;
+        document.body.setAttribute('data-subject', curSubject);
+        $$('.subj-btn').forEach((b) => b.classList.toggle('active', b.dataset.subj === curSubject));
+        populateFilters();
+        restoreSubjectFilters(curSubject);
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); } catch {}
+        updateGlobalBadges();
+        updateSaveStatusUI();
+        renderCurrentView();
+        showToast(`♻️ 已自动从本地数据库恢复 ${idbCnt} 道题的刷题记录！`);
+      }
+    });
   }
 
   init();
